@@ -1,5 +1,8 @@
 """Installs dist/Jot-Setup.exe for real, uses it, and removes it again. Meant for a throwaway computer such as GitHub's."""
 import ctypes
+import hashlib
+import importlib.machinery
+import importlib.util
 import json
 import os
 import subprocess
@@ -8,12 +11,11 @@ import time
 import winreg
 from ctypes import wintypes
 
-sys.path.insert(0, ".")
-import test_jot  # noqa: E402  (loads jot.pyw as a module)
-
 if not os.environ.get("CI"):
     sys.exit("This installs and removes Jot, so it only runs on a build machine.")
-jot = test_jot.jot
+loader = importlib.machinery.SourceFileLoader("jot", "jot.pyw")
+jot = importlib.util.module_from_spec(importlib.util.spec_from_loader("jot", loader))
+loader.exec_module(jot)
 app = os.path.join(os.environ["LOCALAPPDATA"], "Jot")
 exe, program = os.path.join(app, "Jot.exe"), os.path.join(app, "jot.pyw")
 notes = os.path.join(os.path.expanduser("~"), "Notes")
@@ -56,7 +58,6 @@ def update(version, damage=b""):
     real, jot.download = jot.download, lambda url, limit: code
     python, sys.executable = sys.executable, exe
     try:
-        import hashlib
         return jot.install_update({"version": version, "url": "https://x", "digest": "sha256:" + hashlib.sha256(code).hexdigest()}, program)
     finally:
         jot.download, sys.executable = real, python
