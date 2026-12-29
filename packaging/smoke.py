@@ -62,11 +62,11 @@ def update(version, damage=b""):
         jot.download, sys.executable = real, python
 
 
-check("a broken update is refused", update("9.8.0", b"\nraise SystemExit(1)\n") is not None or run(exe, "--version").strip() == "9.8.0")
+check("a broken update is refused", update("9.8.0", b"\nbroken(\n") and run(exe, "--version").strip() == jot.VERSION)
 check("an update works", update("9.9.0") is None and run(exe, "--version").strip() == "9.9.0")
 
 window = subprocess.Popen([exe, os.path.join(notes, "Smoke.jot")])
-found = []
+found, titles = [], set()
 user32 = ctypes.windll.user32
 
 
@@ -75,8 +75,23 @@ def look(handle, _):
     owner, title = wintypes.DWORD(), ctypes.create_unicode_buffer(200)
     user32.GetWindowThreadProcessId(handle, ctypes.byref(owner))
     user32.GetWindowTextW(handle, title, 200)
-    if owner.value == window.pid and title.value == "Smoke.jot - Jot":
-        found.append(handle)
+    if owner.value == window.pid:
+        titles.add(title.value)
+        if title.value == "Smoke.jot - Jot":
+            found.append(handle)
+    return True
+
+
+@ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+def describe(handle, _):
+    """Prints the text inside each window of Jot, such as an error message."""
+    owner = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(handle, ctypes.byref(owner))
+    if owner.value == window.pid:
+        for control in (0, 65535):
+            text = ctypes.create_unicode_buffer(2000)
+            if user32.GetDlgItemTextW(handle, control, text, 2000):
+                print("message:", text.value)
     return True
 
 
@@ -84,6 +99,9 @@ end = time.time() + 30
 while not found and time.time() < end:
     user32.EnumWindows(look, 0)
     time.sleep(.1)
+if not found:
+    print("exit code:", window.poll(), "windows:", titles)
+    user32.EnumWindows(describe, 0)
 check("window opens the note", found)
 time.sleep(3)
 print(run("tasklist", "/fi", f"PID eq {window.pid}", "/fo", "csv", "/nh").strip())
