@@ -884,6 +884,25 @@ class Editor(unittest.TestCase):
         self.app.watch_updates()
         self.assertEqual(calls, [1])
 
+    def test_update_bar_fits_a_narrow_window(self):
+        self.addCleanup(setattr, jot, "latest_release", jot.latest_release)
+        rows = []
+        for width in (1000, 420, 260):
+            self.root.geometry(f"{width}x400")
+            self.root.update()
+            if not self.app.offer:
+                self.offered()
+            for _ in range(3):
+                self.root.update()
+            buttons = self.buttons().values()
+            for b in buttons:
+                self.assertTrue(b.winfo_viewable())
+                self.assertGreaterEqual(b.winfo_width(), b.winfo_reqwidth())
+                self.assertLessEqual(b.winfo_rootx() + b.winfo_width(), self.root.winfo_rootx() + self.root.winfo_width())
+            rows.append(len({b.winfo_rooty() for b in buttons}))
+        self.assertEqual(rows[0], 1)
+        self.assertGreater(rows[2], 1)
+
     def test_update_replaces_only_with_a_working_version(self):
         import hashlib
         self.addCleanup(setattr, jot, "download", jot.download)

@@ -13,7 +13,7 @@ from itertools import groupby
 from types import SimpleNamespace
 from tkinter import filedialog, font, messagebox, simpledialog
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 REPO = "codewithasnari/jot"  # its GitHub releases are where updates come from
 WINDOWS = sys.platform == "win32"
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -2238,14 +2238,41 @@ class Jot:
     def update_bar(self, text, buttons):
         """One line under the menus. It never takes the keyboard away from the note."""
         self.close_offer()
-        self.offer = tk.Frame(self.root, bg=C.on)
-        for i, (label, action) in enumerate(buttons):
-            main = i == len(buttons) - 1
-            tk.Button(self.offer, text=label, command=action, bg=C.link if main else C.on, fg=C.paper if main else C.ink,
-                      activebackground=C.ink if main else C.bar, activeforeground=C.paper if main else C.ink, relief="flat",
-                      bd=0, highlightthickness=0, padx="8p", pady="2p", takefocus=0).pack(side="right", padx="3p", pady="4p")
-        tk.Label(self.offer, text=text, bg=C.on, fg=C.ink, anchor="w", padx="8p").pack(side="left", fill="x", expand=True)
-        self.offer.pack(side="top", fill="x", after=self.menubar)
+        self.offer = offer = tk.Frame(self.root, bg=C.on)
+        label = tk.Label(offer, text=text, bg=C.on, fg=C.ink, anchor="w", padx="8p", pady="5p")
+        parts = []
+        for name, action in reversed(buttons):  # the main one comes first
+            main = not parts
+            parts.append(tk.Button(
+                offer, text=name, command=action, bg=C.link if main else C.on, fg=C.paper if main else C.ink,
+                activebackground=C.ink if main else C.bar, activeforeground=C.paper if main else C.ink, relief="flat",
+                bd=0, highlightthickness=0, padx="8p", pady="2p", takefocus=0))
+        rows, before = [], [0]
+
+        def arrange(_=None):
+            """On one line if it fits, otherwise the buttons go below the text."""
+            width = self.root.winfo_width()
+            if width == before[0]:
+                return
+            before[0] = width
+            for row in rows:
+                row.destroy()
+            need = [part.winfo_reqwidth() + 12 for part in parts]
+            wide, used = label.winfo_reqwidth() + sum(need) <= width, 0
+            rows[:] = [tk.Frame(offer, bg=C.on)]
+            label.pack(in_=rows[0], side="left", fill="x", expand=True)
+            for part, size in zip(parts, need):
+                if not wide and (len(rows) == 1 or used + size > width):
+                    rows.append(tk.Frame(offer, bg=C.on))
+                    used = 0
+                used += size
+                part.pack(in_=rows[-1], side="left", padx="3p", pady="3p")
+            for row in rows:
+                row.pack(side="top", fill="x")
+                row.lower()  # the text and buttons belong to the bar itself, so they must stay in front
+        offer.bind("<Configure>", arrange)
+        arrange()
+        offer.pack(side="top", fill="x", after=self.menubar)
 
     def close_offer(self):
         if self.offer:
@@ -2285,7 +2312,9 @@ class Jot:
     def open_connect(self):
         """What to paste into an AI app so that it can use the notes."""
         command = [sys.executable, os.path.realpath(__file__), "--mcp"]
-        if WINDOWS:  # pythonw.exe has no input and output of its own
+        if getattr(sys, "frozen", False):  # Jot.exe, which knows where its program is
+            del command[1]
+        elif WINDOWS:  # pythonw.exe has no input and output of its own
             command[0] = os.path.join(os.path.dirname(sys.executable), "python.exe")
         top = tk.Toplevel(self.root, bg=C.bar)
         top.title("Connect an AI app")
@@ -2305,7 +2334,7 @@ class Jot:
         config = json.dumps({"mcpServers": {"jot": {"command": command[0], "args": command[1:]}}}, indent=2)
         for title, text, height in (
                 ("Claude Code: run this in a terminal",
-                 f'claude mcp add --scope user jot -- "{command[0]}" "{command[1]}" --mcp', 3),
+                 "claude mcp add --scope user jot -- " + " ".join(f'"{part}"' for part in command[:-1]) + " --mcp", 3),
                 ("Other apps (Claude Desktop, Cursor...): add this to their MCP settings", config, 14)):
             label(title, C.dim)
             box = tk.Text(top, height=height, width=64, wrap="char", bg=C.paper, fg=C.ink, relief="flat", padx="6p", pady="4p",

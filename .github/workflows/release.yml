@@ -1,0 +1,56 @@
+# Push a tag such as v1.1.0 (the same as VERSION in jot.pyw) to publish that version.
+# Started by hand, it only builds and tests the installer.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+    branches: [exe]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pyinstaller==6.22.3
+      - run: python packaging/build.py
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $version = python jot.pyw --version
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne "v$version") { throw "The tag is not v$version" }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" packaging\setup.iss
+          if ($LASTEXITCODE) { throw "The installer was not built" }
+      - run: python packaging/smoke.py
+      - name: Zip for people who have Python
+        run: python -c "import zipfile; z = zipfile.ZipFile('dist/jot.zip', 'w', zipfile.ZIP_DEFLATED); [z.write(f) for f in ('Install Jot.cmd', 'jot.pyw', 'jot.ico', 'jot.png')]; z.close()"
+      - run: copy jot.pyw dist\jot.pyw
+      - uses: actions/upload-artifact@v7
+        with:
+          name: jot
+          path: |
+            dist/Jot-Setup.exe
+            dist/jot.zip
+            dist/jot.pyw
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [tests, installer]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: jot
+          path: dist
+      - run: gh release create "$GITHUB_REF_NAME" dist/Jot-Setup.exe dist/jot.zip dist/jot.pyw --title "Jot ${GITHUB_REF_NAME#v}" --notes-file NEWS.md
+        env:
+          GH_TOKEN: ${{ github.token }}
